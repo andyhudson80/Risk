@@ -1,9 +1,8 @@
 """Connect a pilot to a match server. One file, Python 3.8+, nothing to install.
 
-    python client.py --server http://localhost:8770 --table friday --name Sam --open --players 4 --house steady bold --games 120
-    python client.py --server http://localhost:8770 --table friday --name Alex --pilot my_pilot.py
+    python client.py --server https://ADDRESS --key KEY --name Sam --opponents 3 --games 100 --pilot my_pilot.py
 
---open creates the table first; everybody else just joins it by name. --pilot is a Python file that defines
+You play against 1, 2 or 3 copies of the house player, starting at once. --pilot is a Python file that defines
 decide(decision) -> action, or decide_batch(list of decisions) -> list of actions if you want to answer many at once.
 Without --pilot, a random player plays. See docs/PILOT_API.md.
 """
@@ -97,28 +96,22 @@ def safely(decide, d):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--server", required=True)
-    ap.add_argument("--table", required=True)
     ap.add_argument("--name", required=True)
     ap.add_argument("--key", help="the host's shared word, if there is one")
     ap.add_argument("--pilot", help="your Python file")
-    o = ap.add_argument_group("opening a table")
-    o.add_argument("--open", action="store_true")
-    o.add_argument("--players", type=int, default=4, help="seats, house players included")
-    o.add_argument("--house", nargs="*", default=[], help="built-in players to add: steady, bold, cautious, random")
-    o.add_argument("--games", type=int, default=120)
-    o.add_argument("--rules", type=json.loads, default={}, help='for example \'{"cards": "fixed"}\'')
+    ap.add_argument("--opponents", type=int, default=3, choices=(1, 2, 3), help="how many house players sit against you")
+    ap.add_argument("--games", type=int, default=100, help="rounded up so that everybody gets every seat equally often")
+    ap.add_argument("--rules", type=json.loads, default={}, help='for example \'{"cards": "fixed"}\'')
     a = ap.parse_args()
     pilot = load(a.pilot) if a.pilot else lambda ds: [random_action(d) for d in ds]
     server = Server(a.server)
-    who = {"table": a.table, "name": a.name, "key": a.key or ""}
-    if a.open:
-        server.call("/tables", dict(who, players=a.players, house=a.house, games=a.games, rules=a.rules))
-    # Joining is not retried: if the reply were lost, the seat would already be taken under this name.
-    me = server.call("/join", who, tries=1)
-    print(f"joined {a.table} as player {me['player']}; {me['status']['state']}", flush=True)
+    # Not retried: if the reply were lost, a second try would start a second match.
+    me = server.call("/challenge", {"name": a.name, "key": a.key or "", "opponents": a.opponents, "games": a.games, "rules": a.rules}, tries=1)
+    st = me["status"]
+    print(f"{me['match']}: {a.name} against {a.opponents} x {st['house_plays']}, {st['games']} games. A fair share is {st['fair_share']}.", flush=True)
     answers, shown = {}, 0
     while True:
-        r = server.call("/poll", {"table": a.table, "token": me["token"], "answers": answers, "wait": 20})
+        r = server.call("/poll", {"token": me["token"], "answers": answers, "wait": 20})
         for x in r["rejected"]:
             print("rejected:", x, flush=True)
         ds, st = r["decisions"], r["status"]

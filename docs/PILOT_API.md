@@ -10,29 +10,27 @@ Plain HTTP with JSON. Bodies may be gzip-compressed both ways. **Keep the connec
 
 | Call | Body | Reply |
 |---|---|---|
+| `POST /challenge` | `{"name", "key", "opponents", "games", "rules"}` | `{"token", "match", "player", "status"}` |
+| `POST /poll` | `{"token", "answers", "wait", "resend"}` | `{"decisions", "results", "rejected", "status"}` |
 | `GET /map` | | territories, neighbours, continents, edges, cards |
-| `GET /tables` | | every table's status |
-| `GET /tables/<name>` | | one table's status |
-| `GET /tables/<name>/record` | | every game, when the match is over |
-| `POST /tables` | `{"table", "players", "games", "house", "rules", "timeout", "parallel", "key"}` | the table's status |
-| `POST /join` | `{"table", "name", "key"}` | `{"token", "player", "status"}` |
-| `POST /poll` | `{"table", "token", "answers", "wait", "resend"}` | `{"decisions", "results", "rejected", "status"}` |
+| `GET /matches` | | every match and its scores |
+| `GET /matches/<match>` | | one match |
+| `GET /matches/<match>/record` | | every game of it, when it is over |
 
-Errors are HTTP 4xx with `{"error": "what was wrong"}`.
+Errors are HTTP 4xx (or 503 if the server is full) with `{"error": "what was wrong"}`.
 
-**Opening a table.** Only `table` is needed. `players` (4) counts all seats, house players included. `house` is a list such as `["steady", "bold"]`. `games` (120) is rounded up to a multiple of `players`, so that seating is balanced. `timeout` (60) is in seconds. `parallel` (256) is games in flight. `rules` is in [RULES.md](RULES.md). Opening a table does not seat you: `join` it too.
+**Starting a match.** `opponents` is 1, 2 or 3 copies of the house player (3 if left out), and play starts at once. `games` (120) is rounded up to a multiple of the number of players, so that everybody sits in every seat equally often. Optional: `rules`, listed in [RULES.md](RULES.md); `parallel` (256), the games in flight; `timeout` (60), in seconds. `status.house_plays` names the house player, which stays the same for the whole match.
 
 **The loop.**
 
-1. `join` once and keep the `token`.
+1. `challenge` once and keep the `token`.
 2. `poll` over and over. Each call hands in answers and returns new decisions. If nothing is ready the server holds the call for up to `wait` seconds (25 at most).
 3. Stop when `status.state` is `finished` or `abandoned`.
 
 ```
-curl -X POST ADDRESS/tables -d '{"table":"t","players":3,"house":["steady","steady"],"games":3}'
-curl -X POST ADDRESS/join   -d '{"table":"t","name":"Sam"}'
-curl -X POST ADDRESS/poll   -d '{"table":"t","token":"TOKEN","wait":5}'
-curl -X POST ADDRESS/poll   -d '{"table":"t","token":"TOKEN","answers":{"1":{"place":{"17":5}}},"wait":5}'
+curl -X POST ADDRESS/challenge -d '{"name":"Sam","key":"KEY","opponents":2,"games":3}'
+curl -X POST ADDRESS/poll      -d '{"token":"TOKEN","wait":5}'
+curl -X POST ADDRESS/poll      -d '{"token":"TOKEN","answers":{"1":{"place":{"17":5}}},"wait":5}'
 ```
 
 Each decision is sent once. If you lose a reply, poll with `"resend": true` to get everything unanswered again. Repeating an answer does no harm.
@@ -73,9 +71,9 @@ Answer with `{"answers": {"1615": <action>}}`. `n` counts the decisions made in 
 |---|---|
 | `null` | the stand-in (the `steady` player) decides. Allowed: a new pilot can answer only the kinds it knows |
 | something illegal | the stand-in decides, it is counted as `invalid`, and `rejected` in the next reply says why |
-| nothing for `timeout` seconds | the stand-in plays all your games until you next poll. The match carries on, and you can come back |
+| nothing for `timeout` seconds | the match is abandoned |
 
-If every remote player goes quiet, the match is abandoned. The clock on a decision starts when it is made, not when you collect it.
+If you go quiet in a match against the house, it is abandoned after `timeout` seconds, because there is nobody left to play for. The clock on a decision starts when it is made, not when you collect it.
 
 ## The state
 
@@ -124,13 +122,13 @@ Each game that ends arrives once in `results`:
 
 You hear about a game when it finishes, even if you were knocked out long before.
 
-`status` has the `state` (`waiting`, `playing`, `finished`, `abandoned`), `played` of `games`, `fair_share`, `round_limit_games`, and for each player `score`, `standard_error`, `answered`, `invalid`, `left_to_stand_in`, `played_by_stand_in`, `away`, `seconds_per_game` and `slowest_seconds`.
+`status` has the `state` (`playing`, `finished`, `abandoned`), `played` of `games`, `fair_share`, `round_limit_games`, and for each player `score`, `standard_error`, `answered`, `invalid`, `left_to_stand_in`, `played_by_stand_in`, `away`, `seconds_per_game` and `slowest_seconds`.
 
-**Seats are secret during the match.** You see who is at the table but not who sits where in a given game, so play the position, not the person. The record shows all the seating afterwards.
+**Seats change from game to game.** The record shows all the seating afterwards.
 
 ## Fair play and checking
 
-- `seed_hash` in the status is the SHA-256 of the match seed, fixed when the table is opened. The seed is published at the end.
+- `seed_hash` in the status is the SHA-256 of the match seed, fixed when the match starts. The seed is published at the end.
 - The record holds the seating, seeds and every action. `python -m riskarena.arena --verify FILE` replays the lot and confirms that nothing was altered.
 - This proves that the host did not change the dice afterwards. It does not stop a host from looking at the seed on their own machine while the match runs, so play with people you trust.
 

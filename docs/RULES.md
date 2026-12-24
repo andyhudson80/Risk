@@ -48,7 +48,7 @@ The last player standing scores 1 and the others 0. A game still going after 60 
 | Pilots cannot talk or make deals | See [DESIGN.md](DESIGN.md) |
 | A round limit | So that a table of timid pilots still finishes |
 
-## Options when opening a table
+## Options when starting a match
 
 | Rule | Default | Other choice |
 |---|---|---|

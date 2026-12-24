@@ -4,7 +4,7 @@
 
 - **A fair share is 1/n, and strength depends on the company.** There may be no single best pilot: A can do well in one field and badly in another. Compare pilots by swapping one seat while the rest of the table stays the same.
 - **Kingmaking and grudges are part of the game.** Two pilots who hammer each other hand the game to a third. A pilot that always hits the leader changes everybody's results.
-- **Collusion is the real threat to a fair match.** So seats are secret during a match, seating is shuffled, and there is no channel for messages. Two pilots written to recognise each other's play could still team up. The records are public so that you can look.
+- **Collusion is the real threat to a fair match.** That does not arise while everybody plays the house. The groundwork for matches between several people is laid: seats are secret during a match, seating is shuffled, and there is no channel for messages. Two pilots written to recognise each other's play could still team up. The records are public so that you can look.
 - **The usual guarantees for self-play go.** In a two-player zero-sum game, training against yourself heads somewhere sound. With three or more it need not, and a population that learned together may play badly with strangers. Train and test against a mixed pool.
 
 ## Choices
@@ -53,6 +53,7 @@ These say how this simple player behaves, not how good players would.
 
 ## Not done yet
 
+- Matches with several people in them. The engine and server can do it (`POST /tables`, then `/join`), but it is not documented or polished.
 - A fast engine in a compiled language. This one is quick for Python but will be the bottleneck in serious self-play. The match records make a ready-made test: replay them and compare.
 - A viewer for replays.
 - A rating across many tables with different players.

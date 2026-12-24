@@ -122,11 +122,48 @@ def test_refusals(url):
 
 
 def test_the_real_client(url):
-    base = [sys.executable, str(ROOT / "client.py"), "--server", url, "--table", "t", "--key", "word"]
-    a = subprocess.Popen(base + ["--name", "A", "--open", "--players", "3", "--house", "steady", "--games", "6", "--pilot", str(ROOT / "examples/my_pilot.py")],
-                         stdout=subprocess.PIPE, text=True)
-    while not call(url, "/tables")["tables"]:
-        time.sleep(0.05)
-    b = subprocess.run(base + ["--name", "B"], capture_output=True, text=True, timeout=120)
-    text = a.communicate(timeout=60)[0]
-    assert "match finished" in text and "match finished" in b.stdout and "rejected" not in text + b.stdout
+    r = subprocess.run([sys.executable, str(ROOT / "client.py"), "--server", url, "--key", "word", "--name", "Sam", "--opponents", "2", "--games", "5",
+                        "--pilot", str(ROOT / "examples/my_pilot.py")], capture_output=True, text=True, timeout=120)
+    assert "Sam against 2 x steady, 6 games" in r.stdout and "match finished" in r.stdout and "rejected" not in r.stdout, r.stdout + r.stderr
+
+
+def finish(url, me, decide):
+    answers = {}
+    while True:
+        r = call(url, "/poll", {"token": me["token"], "answers": answers, "wait": 5})
+        answers = {d["id"]: decide(d) for d in r["decisions"]}
+        if r["status"]["state"] != "playing":
+            return r["status"]
+
+
+@pytest.mark.parametrize("n", [1, 2, 3])
+def test_challenge(url, n):
+    me = call(url, "/challenge", {"name": "Sam", "opponents": n, "games": 1, "key": "word"})
+    assert me["status"]["state"] == "playing" and me["match"] == "match-1"
+    other = call(url, "/challenge", {"name": "Sam", "opponents": n, "games": 1, "key": "word"})      # two at once, same name
+    assert other["match"] == "match-2"
+    st = finish(url, me, BOTS["bold"])
+    assert st["state"] == "finished" and st["games"] == st["seats"] == n + 1 and st["house_plays"] == "steady"
+    assert [p["name"] for p in st["players"]] == [f"house-{i + 1}" for i in range(n)] + ["Sam"]
+    assert [m["table"] for m in call(url, "/matches")["matches"]] == ["match-1", "match-2"]
+    assert call(url, "/matches/match-1/record").count("\n") == n + 2
+    for bad in ({"opponents": 0}, {"opponents": 4}, {"opponents": "2"}, {"name": "house-1"}, {"name": ""}, {"games": 10**9}):
+        assert refused(url, "/challenge", {"name": "Sam", "key": "word", **bad})[0] == 400, bad
+    assert refused(url, "/challenge", {"name": "Sam"})[0] == 403
+
+
+def test_the_house_player_can_be_changed_without_a_restart(url, tmp_path):
+    f = tmp_path / "HOUSE.txt"
+    server.HOUSE["file"] = str(f)
+    def plays():
+        me = call(url, "/challenge", {"name": "Sam", "opponents": 1, "games": 2, "key": "word"})
+        return finish(url, me, BOTS["bold"])
+    assert plays()["house_plays"] == "steady"
+    f.write_text("cautious\r\n")
+    assert plays()["house_plays"] == "cautious"
+    (tmp_path / "mine.py").write_text("def decide(d):\n    if d['kind'] == 'attack':\n        raise RuntimeError('oops')\n    return {'pass': True}\n")
+    f.write_text("mine.py")
+    st = plays()                                             # wrong and crashing by turns: the match still finishes
+    assert st["house_plays"] == "mine" and st["state"] == "finished" and st["players"][0]["invalid"] > 0
+    f.write_text("missing.py")
+    assert plays()["house_plays"] == "steady"

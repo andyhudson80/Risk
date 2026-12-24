@@ -1,6 +1,8 @@
-"""The match server: tables of 2 to 4 players, each a program anywhere on the internet.
+"""The match server: always open, and anyone with the key can challenge 1 to 3 copies of the house player.
 
-    python -m riskarena.server --port 8770 [--key SECRET]
+    python -m riskarena.server --port 8770 [--key SECRET] [--house HOUSE.txt]
+
+Inside, a match is a "table". Several remote players can also share one (POST /tables, then /join), though that is not finished work.
 
 docs/PILOT_API.md describes the calls. Everything is guarded by one lock: games are plain state machines that move only when an
 answer arrives, so no thread ever belongs to a game.
@@ -20,6 +22,7 @@ from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__
+from .arena import load_pilot
 from .board import map_json
 from .bots import BOTS
 from .engine import Game, IllegalAction, Rules
@@ -34,9 +37,9 @@ LOCK = threading.Condition()
 TABLES = {}
 HELP = {
     "what": "Risk-style match server for program-controlled players", "protocol": PROTOCOL, "version": __version__,
-    "calls": {"GET /map": "territories, borders, continents, cards", "GET /tables": "all tables and scores", "GET /tables/<name>": "one table",
-              "GET /tables/<name>/record": "every game, once the match is over", "POST /tables": "open a table", "POST /join": "take a seat",
-              "POST /poll": "hand in actions, collect decisions"},
+    "calls": {"POST /challenge": "start a match against the house", "POST /poll": "hand in actions, collect decisions",
+              "GET /map": "territories, borders, continents, cards", "GET /matches": "all matches and scores", "GET /matches/<name>": "one match",
+              "GET /matches/<name>/record": "every game, once the match is over"},
 }
 
 
@@ -57,6 +60,32 @@ def good_name(v, what):
     if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,31}", v):
         raise Refused(f"{what} must be 1 to 32 letters, digits, spaces or _ . -, starting with a letter or digit")
     return v
+
+
+HOUSE = {"file": None, "stamp": None, "label": "steady", "pilot": BOTS["steady"]}
+
+
+def house_player():
+    """(name, pilot) of whatever the host has put up. The file is looked at when a match starts, so no restart is needed to change it.
+
+    It holds one line: a built-in name, or a Python file with decide(decision) -> action, relative to the file's own folder.
+    """
+    path = HOUSE["file"]
+    if not path or not os.path.exists(path):
+        return "steady", BOTS["steady"]
+    with open(path, encoding="utf-8-sig") as f:
+        want = f.read().strip() or "steady"
+    if want in BOTS:
+        return want, BOTS[want]
+    try:
+        code = os.path.join(os.path.dirname(os.path.abspath(path)), want)
+        stamp = (code, os.path.getmtime(code))
+        if HOUSE["stamp"] != stamp:
+            HOUSE.update(pilot=load_pilot(code), label=os.path.splitext(os.path.basename(code))[0], stamp=stamp)
+        return HOUSE["label"], HOUSE["pilot"]
+    except (Exception, SystemExit) as e:
+        print(f"house player {want!r} could not be loaded ({e!r}); using steady", flush=True)
+        return "steady", BOTS["steady"]
 
 
 class Player:
@@ -90,6 +119,7 @@ class Table:
         self.state, self.note = "waiting", ""
         self.live, self.results, self.records, self.next_game, self.counter = {}, {}, [], 0, 0
         self.capped = 0
+        self.house = None                      # what the house plays, in a challenge
         self.scored = (0, [])
         self.touched = time.time()
         self.started = self.ended = None
@@ -129,7 +159,14 @@ class Table:
             p = self.players[slot["seats"][g.seat]]
             d = g.decision()
             if p.bot:
-                self.act(i, p.bot(d))
+                try:
+                    self.act(i, p.bot(d))
+                    p.answered += 1
+                except Exception as e:                      # a faulty house player must not spoil the match
+                    if not p.invalid:
+                        print(f"{self.name}: {p.name} failed on {d['kind']}: {e!r}; the stand-in decides", flush=True)
+                    p.invalid += 1
+                    self.act(i, STAND_IN(d))
             elif p.away:
                 p.stand_in += 1
                 self.act(i, STAND_IN(d))
@@ -201,7 +238,7 @@ class Table:
         if self.scored[0] != len(self.results):                # worked out once per finished game, not once per poll
             self.scored = (len(self.results), score_table(self.results, self.size))
         scores = self.scored[1]
-        out = {"table": self.name, "state": self.state, "note": self.note, "protocol": PROTOCOL, "seats": self.size, "games": self.games, "played": len(self.results),
+        out = {"table": self.name, "state": self.state, "note": self.note, "protocol": PROTOCOL, "seats": self.size, "games": self.games, "played": len(self.results), "house_plays": self.house,
                "round_limit_games": self.capped, "fair_share": round(1 / self.size, 4), "rules": asdict(self.rules), "timeout": self.timeout,
                "parallel": self.parallel, "seed_hash": self.seed_hash, "seconds": round((self.ended or time.time()) - self.started, 1) if self.started else 0,
                "players": [{"player": k, "name": p.name, "house": bool(p.bot), "score": scores[k]["score"] if k < len(scores) else None,
@@ -239,6 +276,25 @@ def open_table(body):
     return t.status()
 
 
+def challenge(body):
+    name = good_name(body.get("name"), '"name"')
+    if name.lower().startswith("house"):
+        raise Refused("choose a name that does not start with house")
+    n = whole(body, "opponents", 3, 1, 3)
+    if sum(t.state == "playing" for t in TABLES.values()) >= MAX_OPEN_TABLES:
+        raise Refused("too many matches at once: try again in a few minutes", 503)
+    k = 1 + max((int(x[6:]) for x in TABLES if re.fullmatch(r"match-[0-9]+", x)), default=0)
+    setup = {x: body[x] for x in ("games", "rules", "timeout", "parallel") if x in body}
+    t = Table({**setup, "table": f"match-{k}", "players": n + 1})
+    label, pilot = house_player()
+    t.house = label
+    t.players = [Player(f"house-{i + 1}", pilot) for i in range(n)]
+    p = t.join(name)
+    TABLES[t.name] = t
+    print(f"{t.name}: {name} v {n} x {label}, {t.games} games", flush=True)
+    return {"token": p.token, "match": t.name, "player": n, "status": t.status()}
+
+
 def join(body):
     t = find(body.get("table"))
     p = t.join(good_name(body.get("name"), '"name"'))
@@ -247,9 +303,10 @@ def join(body):
 
 
 def poll(body):
-    t = find(body.get("table"))
     token = body.get("token")
-    p = next((p for p in t.players if p.token and isinstance(token, str) and secrets.compare_digest(p.token.encode(), token.encode())), None)
+    tables = TABLES.values() if body.get("table") is None else [find(body["table"])]
+    t, p = next(((t, p) for t in tables for p in t.players
+                 if p.token and isinstance(token, str) and secrets.compare_digest(p.token.encode(), token.encode())), (None, None))
     if p is None:
         raise Refused("unknown token", 403)
     answers = body.get("answers") or {}
@@ -340,6 +397,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0].strip("/")
         parts = [p.replace("%20", " ") for p in path.split("/")]
+        if parts[0] == "matches":
+            parts[0] = "tables"
 
         def work():
             if path == "":
@@ -347,8 +406,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "map":
                 return (map_json(),)
             with LOCK:
-                if path == "tables":
-                    return ({"tables": [t.status() for t in TABLES.values()]},)
+                if parts == ["tables"]:
+                    return ({path: [t.status() for t in TABLES.values()]},)
                 if parts[0] == "tables" and len(parts) == 2:
                     return (find(parts[1]).status(),)
                 if parts[0] == "tables" and len(parts) == 3 and parts[2] == "record":
@@ -377,9 +436,9 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, OSError, EOFError, RecursionError):
                 raise Refused("the body must be a JSON object") from None
             path = self.path.split("?")[0].rstrip("/")
-            if path in ("/tables", "/join") and self.key and not secrets.compare_digest(str(body.get("key", "")).encode(), self.key.encode()):
+            if path in ("/challenge", "/tables", "/join") and self.key and not secrets.compare_digest(str(body.get("key", "")).encode(), self.key.encode()):
                 raise Refused('this server needs its "key"', 403)
-            call = {"/tables": open_table, "/join": join, "/poll": poll}.get(path)
+            call = {"/challenge": challenge, "/tables": open_table, "/join": join, "/poll": poll}.get(path)
             if call is None:
                 raise Refused("no such call", 404)
             with LOCK:
@@ -387,8 +446,9 @@ class Handler(BaseHTTPRequestHandler):
         self.run(work)
 
 
-def serve(port, host="127.0.0.1", key=None, records="records"):
+def serve(port, host="127.0.0.1", key=None, records="records", house=None):
     TABLES.clear()
+    HOUSE["file"] = house
     threading.Thread(target=clock, args=(records,), daemon=True).start()
     ThreadingHTTPServer.daemon_threads = True
     handler = type("KeyedHandler", (Handler,), {"key": key})
@@ -399,10 +459,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to accept players on your own network directly")
-    ap.add_argument("--key", default=os.environ.get("RISKARENA_KEY"), help="shared word needed to open or join a table")
+    ap.add_argument("--key", default=os.environ.get("RISKARENA_KEY"), help="shared word needed to play")
     ap.add_argument("--records", default="records", help="folder for finished matches")
+    ap.add_argument("--house", default="HOUSE.txt", help="file naming the house player: a built-in name or a Python file")
     a = ap.parse_args()
-    s = serve(a.port, a.host, a.key, a.records)
+    s = serve(a.port, a.host, a.key, a.records, a.house)
+    print("the house plays:", house_player()[0], flush=True)
     print(f"listening on http://{a.host}:{a.port}" + (" (key needed)" if a.key else " (no key: anyone who can reach it may join)"), flush=True)
     try:
         s.serve_forever()

@@ -28,14 +28,14 @@ class IllegalAction(ValueError):
 
 @dataclass
 class Rules:
-    setup: str = "dealt"             # "dealt": territories dealt at random; "draft": players claim them in turn
-    placement_batch: int = 5         # starting armies placed per player per go
+    setup: str = "claim"             # "claim": players claim territories in turn (the rulebook); "dealt": dealt at random
+    placement_batch: int = 1         # starting armies placed per player per go (the rulebook: one)
     cards: str = "escalating"        # "escalating": 4, 6, 8, 10, 12, 15, 20, 25, ...; "fixed": 4, 6, 8 or 10 by type of set
     fortify: str = "connected"       # "connected": anywhere through your own territory; "adjacent": one step
-    max_rounds: int = 60             # after this many rounds the point is shared by territories held
+    max_rounds: int = 500            # a safety stop, not a rule: the point is then shared by territories held
 
     def __post_init__(self):
-        ok = (self.setup in ("dealt", "draft") and self.cards in ("escalating", "fixed") and self.fortify in ("connected", "adjacent")
+        ok = (self.setup in ("claim", "dealt") and self.cards in ("escalating", "fixed") and self.fortify in ("connected", "adjacent")
               and _int(self.placement_batch) and 1 <= self.placement_batch <= 40 and _int(self.max_rounds) and 1 <= self.max_rounds <= 1000)
         if not ok:
             raise ValueError(f"bad rules: {asdict(self)}")
@@ -79,6 +79,8 @@ class Game:
         if players not in START_ARMIES:
             raise ValueError("2 to 4 players")
         self.n = players
+        self.neutral = 2 if players == 2 else None          # two players: a third, neutral army that only defends
+        seats = self.seats = players + (players == 2)
         self.rules = rules or Rules()
         deal = random.Random(f"deal:{deal_seed}")
         cards = random.Random(f"cards:{play_seed}")
@@ -86,17 +88,17 @@ class Game:
         self._shuffle = cards
         self.owner = [-1] * N
         self.armies = [0] * N
-        self.hands = [[] for _ in range(players)]
+        self.hands = [[] for _ in range(seats)]
         self.deck = list(range(N_CARDS))
         cards.shuffle(self.deck)
         self.discard = []
         self.sets_traded = 0
-        self.alive = [True] * players
+        self.alive = [True] * seats
         self.eliminated = []             # seats, first out first
         self.round = 0                   # 0 while setting up
         self.seat = 0
         self.kind = None
-        self.pool = [START_ARMIES[players]] * players      # armies still to place at set-up
+        self.pool = [START_ARMIES[players]] * seats      # armies still to place at set-up
         self.to_place = 0
         self.conquered = False           # has the player to act taken a territory this turn?
         self.bonus_used = False          # the +2 for a matching card, once a turn
@@ -108,13 +110,13 @@ class Game:
         self.scores = None
         self.places = None
         self.events = []
-        self.seen = [0] * players        # how much of the event list each seat had seen when it last acted
+        self.seen = [0] * seats        # how much of the event list each seat had seen when it last acted
         self.n_decisions = 0
-        if self.rules.setup == "dealt":
+        if self.rules.setup == "dealt" or self.neutral is not None:      # two players are always dealt 14 each, and 14 neutral
             order = list(range(N))
             deal.shuffle(order)
             for i, t in enumerate(order):
-                self._claim(i % players, t)
+                self._claim(i % seats, t)
             self.kind = "setup"
         else:
             self.kind = "claim"
@@ -154,7 +156,7 @@ class Game:
 
     def view(self, seat):
         own, arm = self.owner, self.armies
-        count, total = [0] * self.n, [0] * self.n
+        count, total = [0] * self.seats, [0] * self.seats
         for t in range(N):
             if own[t] >= 0:
                 count[own[t]] += 1
@@ -163,7 +165,9 @@ class Game:
             "me": seat, "active": self.assault["attacker"] if self.assault else self.seat, "round": self.round, "max_rounds": self.rules.max_rounds,
             "owner": list(own), "armies": list(arm),
             "players": [{"seat": s, "alive": self.alive[s], "territories": count[s], "armies": total[s], "cards": len(self.hands[s]),
-                         "income": self.income(s) if self.alive[s] else 0, "unplaced": self.pool[s]} for s in range(self.n)],
+                         "income": self.income(s) if self.alive[s] and s != self.neutral else 0, "unplaced": self.pool[s],
+                         "neutral": s == self.neutral} for s in range(self.seats)],
+            "neutral": self.neutral,
             "cards": sorted(self.hands[seat]),
             "discard": sorted(self.discard), "deck_size": len(self.deck),
             "sets_traded": self.sets_traded,
@@ -182,9 +186,14 @@ class Game:
         s, k, own, arm = self.seat, self.kind, self.owner, self.armies
         if k == "claim":
             return {"territories": [t for t in range(N) if own[t] < 0]}
-        if k in ("setup", "reinforce"):
-            return {"armies": self.to_place if k == "reinforce" else min(self.rules.placement_batch, self.pool[s]),
-                    "territories": [t for t in range(N) if own[t] == s]}
+        if k == "reinforce":
+            return {"armies": self.to_place, "territories": [t for t in range(N) if own[t] == s]}
+        if k == "setup":
+            out = {"armies": self._setup_armies(), "territories": [t for t in range(N) if own[t] == s]}
+            if self.neutral is not None and self.pool[self.neutral]:
+                out["neutral_armies"] = 1
+                out["neutral_territories"] = [t for t in range(N) if own[t] == self.neutral]
+            return out
         if k == "trade":
             return {"must": self._must_trade(),
                     "sets": [{"cards": list(c), "armies": set_value(self.rules.cards, self.sets_traded, c), "bonus": self._bonus(c)}
@@ -193,7 +202,7 @@ class Game:
             return {"attacks": [[a, b] for a in range(N) if own[a] == s and arm[a] > 1 for b in NEIGHBOURS[a] if own[b] != s]}
         if k == "defend":
             f = self.assault
-            return {"attacker": f["attacker"], "from": f["from"], "to": f["to"], "attack_dice": self._attack_dice(), "dice": [1, 2]}
+            return {"attacker": f["attacker"], "from": f["from"], "to": f["to"], "defending": own[f["to"]], "dice": [1, 2]}
         if k == "advance":
             a, b, least = self.battle
             return {"from": a, "to": b, "min": least, "max": arm[a] - 1}
@@ -262,7 +271,7 @@ class Game:
         self.events.append({"type": "claim", "seat": self.seat, "territory": t})
         self.seat = (self.seat + 1) % self.n
         if -1 not in self.owner:
-            self.kind, self.seat = "setup", 0
+            self.kind = "setup"                             # the same order of play simply carries on
 
     def _place(self, action, total):
         place = action.get("place")
@@ -286,11 +295,23 @@ class Game:
             self.armies[t] += k
         self.events.append({"type": "place", "seat": self.seat, "place": {str(t): k for t, k in clean.items()}})
 
+    def _setup_armies(self):
+        return min(2 if self.neutral is not None else self.rules.placement_batch, self.pool[self.seat])
+
     def _do_setup(self, action):
         s = self.seat
-        k = min(self.rules.placement_batch, self.pool[s])
+        k = self._setup_armies()
+        nt = None
+        if self.neutral is not None and self.pool[self.neutral]:
+            nt = self._territory(action, "neutral")
+            if self.owner[nt] != self.neutral:
+                raise IllegalAction('"neutral" must be a neutral territory')
         self._place(action, k)
         self.pool[s] -= k
+        if nt is not None:
+            self.armies[nt] += 1
+            self.pool[self.neutral] -= 1
+            self.events.append({"type": "place", "seat": self.neutral, "place": {str(nt): 1}, "by": s})
         for i in range(1, self.n + 1):
             if self.pool[(s + i) % self.n]:
                 self.seat = (s + i) % self.n
@@ -385,7 +406,8 @@ class Game:
             elif f["standing"]:
                 self._roll(f["standing"])
             else:
-                self.kind, self.seat = "defend", self.owner[b]
+                holder = self.owner[b]                      # the other player rolls for the neutral army
+                self.kind, self.seat = "defend", 1 - f["attacker"] if holder == self.neutral else holder
                 return
         self.assault, self.seat = None, f["attacker"]
         if self.armies[b]:
@@ -457,11 +479,12 @@ class Game:
 
     def _eliminate(self, out, by):
         self.alive[out] = False
-        self.eliminated.append(out)
+        if out != self.neutral:
+            self.eliminated.append(out)
         self.events.append({"type": "eliminated", "seat": out, "by": by, "cards": len(self.hands[out])})
         self.hands[by] += self.hands[out]
         self.hands[out] = []
-        if sum(self.alive) == 1:
+        if sum(self.alive[:self.n]) == 1:
             self._finish(by)
 
     def _to_fortify(self):
@@ -508,7 +531,7 @@ class Game:
     def _finish(self, winner):
         self.over, self.winner, self.kind = True, winner, None
         held = [self.owner.count(s) for s in range(self.n)]
-        self.scores = [float(s == winner) for s in range(self.n)] if winner is not None else [h / N for h in held]
+        self.scores = [float(s == winner) for s in range(self.n)] if winner is not None else [h / sum(held) for h in held]
         strength = [(1, held[s], sum(a for a, o in zip(self.armies, self.owner) if o == s)) if self.alive[s]
                     else (0, self.eliminated.index(s), 0) for s in range(self.n)]
         self.places = [1 + sum(x > strength[s] for x in strength) for s in range(self.n)]

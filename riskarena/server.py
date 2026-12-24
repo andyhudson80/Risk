@@ -31,7 +31,7 @@ from .schedule import game_seeds, rounded_up, seating, table as score_table
 PROTOCOL = 1
 MAX_BODY = 8_000_000
 MAX_GAMES, MAX_PARALLEL, MAX_OPEN_TABLES = 6000, 512, 20
-ACTION_KEYS = ("pass", "territory", "place", "set", "bonus", "from", "to", "dice", "standing", "rolls", "stop_at", "advance", "armies")
+ACTION_KEYS = ("pass", "territory", "place", "neutral", "set", "bonus", "from", "to", "dice", "standing", "rolls", "stop_at", "advance", "armies")
 STAND_IN = BOTS["steady"]
 LOCK = threading.Condition()
 TABLES = {}

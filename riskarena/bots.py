@@ -32,6 +32,13 @@ def win_chance(att, dfn):
 
 
 def random_bot(d, rng=random):
+    a = _random(d, rng)
+    if d["legal"].get("neutral_armies"):
+        a["neutral"] = rng.choice(d["legal"]["neutral_territories"])
+    return a
+
+
+def _random(d, rng):
     """Any legal action. Attacks two times in three, so that games move."""
     k, g = d["kind"], d["legal"]
     if k == "claim":
@@ -63,11 +70,24 @@ def random_bot(d, rng=random):
 class Steady:
     """A sensible, fixed-rule player: builds towards one continent, attacks when the odds are good, finishes off weak players."""
 
-    def __init__(self, nerve=0.65):
+    def __init__(self, nerve=0.65, rng=random):
+        self.rng = rng                               # used only when claiming, so that games do not all open alike
         self.nerve = nerve                           # least chance of success it wants for an ordinary attack
 
     def __call__(self, d):
-        return getattr(self, "_" + d["kind"])(d["legal"], d["state"])
+        a = getattr(self, "_" + d["kind"])(d["legal"], d["state"])
+        if d["legal"].get("neutral_armies"):
+            a["neutral"] = self._neutral(d["legal"], d["state"])
+        return a
+
+    def _neutral(self, g, st):
+        """Two players: thicken the neutral territory that most stands between the other player and me."""
+        me, own, arm = st["me"], st["owner"], st["armies"]
+        def wall(t):
+            mine = sum(own[x] == me for x in NEIGHBOURS[t])
+            theirs = sum(arm[x] for x in NEIGHBOURS[t] if own[x] not in (me, st["neutral"]))
+            return (mine > 0) * theirs - arm[t], -t
+        return max(g["neutral_territories"], key=wall)
 
     # how much it wants a territory it does not hold
     def _want(self, st):
@@ -86,7 +106,7 @@ class Steady:
             for t in ts:
                 want[t] = pull
         for p in st["players"]:
-            if p["seat"] != me and p["alive"] and p["territories"]:
+            if p["seat"] != me and p["alive"] and p["territories"] and not p["neutral"]:
                 near = (p["cards"] + 1) * 6 / (p["territories"] * p["armies"])      # nearly out, and worth something
                 for t in range(N):
                     if own[t] == p["seat"]:
@@ -98,7 +118,7 @@ class Steady:
         def score(t):
             ts = CONTINENTS[CONTINENT_OF[t]]["territories"]
             return (sum(own[x] == me for x in ts) + sum(own[x] < 0 for x in ts) / 2) / len(ts) + 0.1 * sum(own[x] == me for x in NEIGHBOURS[t]), -t
-        return {"territory": max(g["territories"], key=score)}
+        return {"territory": max(g["territories"], key=lambda t: (score(t)[0] + 0.3 * self.rng.random(), -t))}
 
     def _setup(self, g, st):
         return self._reinforce(g, st)

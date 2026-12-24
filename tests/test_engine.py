@@ -6,7 +6,7 @@ import pytest
 
 from riskarena import CONTINENTS, EDGES, NEIGHBOURS, TERRITORIES, Game, IllegalAction, Rules
 from riskarena.board import N_CARDS, SYMBOL_OF
-from riskarena.bots import BOTS, random_bot, win_chance
+from riskarena.bots import BOTS, Steady, random_bot, win_chance
 from riskarena.engine import ROLLS, is_set, set_value
 from riskarena.schedule import seating, table
 
@@ -63,22 +63,22 @@ def position(special, players=3, rules=None, play_seed=0, rest=2, kind="attack")
     g.owner, g.armies = [rest] * 42, [1] * 42
     for t, (o, a) in special.items():
         g.owner[t], g.armies[t] = o, a
-    g.pool, g.round, g.seat, g.kind = [0] * players, 1, 0, kind
+    g.pool, g.round, g.seat, g.kind = [0] * g.seats, 1, 0, kind
     return g
 
 
 def check(g):
     cards = sorted(sum(g.hands, []) + g.deck + g.discard)
     assert cards == list(range(N_CARDS))
-    assert all(0 <= o < g.n and g.alive[o] for o in g.owner) or g.kind == "claim"
+    assert all(0 <= o < g.seats and g.alive[o] for o in g.owner) or g.kind == "claim"
     for t, a in enumerate(g.armies):
         assert a >= 1 or g.owner[t] == -1 or (g.kind == "advance" and t == g.battle[1])
-    for s in range(g.n):
+    for s in range(g.seats):
         assert g.alive[s] == (s in g.owner) or g.kind == "claim"
 
 
 @pytest.mark.parametrize("players", [2, 3, 4])
-@pytest.mark.parametrize("rules", [{}, {"setup": "draft", "cards": "fixed", "fortify": "adjacent", "placement_batch": 1}])
+@pytest.mark.parametrize("rules", [{}, {"setup": "dealt", "cards": "fixed", "fortify": "adjacent", "placement_batch": 5}])
 def test_random_and_house_games_keep_the_invariants(players, rules):
     kinds = set()
     for seed in range(6):
@@ -93,12 +93,12 @@ def test_random_and_house_games_keep_the_invariants(players, rules):
             g.apply(pilots[d["seat"]](d))
         check(g)
         assert abs(sum(g.scores) - 1) < 1e-9 and sorted(g.places)[0] == 1
-    assert {"setup", "reinforce", "attack", "defend", "advance", "fortify", "trade"} <= kinds and ("claim" in kinds) == bool(rules)
+    assert {"setup", "reinforce", "attack", "defend", "advance", "fortify", "trade"} <= kinds and ("claim" in kinds) == (not rules and players > 2)
 
 
 BAD = [None, [], {}, {"pass": 1}, {"pass": "yes"}, {"territory": -1}, {"territory": True}, {"territory": 99}, {"place": {}}, {"place": {"0": 1000}},
        {"place": {"x": 1}}, {"place": {"0": -1}}, {"place": {"0": 1.5}}, {"place": [1]}, {"set": [0, 0, 0]}, {"set": [[1], 2, 3]}, {"set": "abc"},
-       {"from": 0, "to": 0}, {"from": 0, "to": 41}, {"from": "0", "to": 1}, {"armies": 0}, {"armies": 10**9}, {"armies": True}, {"dice": 0}, {"dice": 3}, {"dice": "2"}, {"dice": 1, "standing": 1}, {"from": 0, "to": 1, "dice": 4},
+       {"from": 0, "to": 0}, {"from": 0, "to": 41}, {"from": "0", "to": 1}, {"armies": 0}, {"armies": 10**9}, {"armies": True}, {"place": {"0": 1}, "neutral": 0}, {"place": {"0": 2}, "neutral": "x"}, {"dice": 0}, {"dice": 3}, {"dice": "2"}, {"dice": 1, "standing": 1}, {"from": 0, "to": 1, "dice": 4},
        {"from": 0, "to": 1, "rolls": 0}, {"from": 0, "to": 1, "stop_at": 0}, {"from": 0, "to": 1, "advance": 0}, {"from": 0, "to": 1, "advance": [1]}, {"from": 0, "to": 1, "armies": -3}]
 
 
@@ -108,7 +108,7 @@ def test_armies_come_only_from_placing_and_go_only_in_battle():
     for seed in range(12):
         rng = random.Random(seed)
         g = Game(4, Rules(max_rounds=20), seed, seed)
-        want, done = 42, 0
+        want, done = 0, 0
         while not g.over:
             a = random_bot(g.decision(), rng)
             if g.kind == "attack" and "from" in a:
@@ -139,7 +139,7 @@ def test_illegal_actions_change_nothing():
     refused = 0
     for seed in range(4):
         rng = random.Random(seed)
-        g = Game(3, Rules(setup="draft", max_rounds=12), seed, seed)
+        g = Game(3, Rules(max_rounds=12), seed, seed)
         while not g.over:
             for bad in BAD:
                 before, trial = snapshot(g), g.clone()
@@ -230,7 +230,7 @@ def test_the_defender_chooses_dice():
     g.apply({"from": 0, "to": 1})
     d = g.decision()
     assert d["kind"] == "defend" and d["seat"] == d["state"]["me"] == 1 and d["state"]["active"] == 0
-    assert d["legal"] == {"attacker": 0, "from": 0, "to": 1, "attack_dice": 3, "dice": [1, 2]}
+    assert d["legal"] == {"attacker": 0, "from": 0, "to": 1, "defending": 1, "dice": [1, 2]}
     assert d["state"]["cards"] == sorted(g.hands[1])         # the defender's view, not the attacker's
     for k, fall in ((1, 1), (2, 2), (1, 1)):                 # asked again for every roll
         before = g.armies[0] + g.armies[1]
@@ -259,6 +259,62 @@ def test_attacker_may_roll_fewer_dice_and_so_move_fewer_in():
         g.apply({"from": 0, "to": 1, "dice": 3})
 
 
+def test_set_up_by_the_rulebook():
+    g = Game(4, None, 1, 1)
+    turns = []
+    while g.kind == "claim":
+        turns.append(g.seat)
+        g.apply({"territory": g.legal()["territories"][-1]})
+    assert turns == [0, 1, 2, 3] * 10 + [0, 1] and g.kind == "setup" and g.seat == 2      # the turn order simply carries on
+    while g.kind == "setup":
+        assert g.legal()["armies"] == 1
+        g.apply(BOTS["steady"](g.decision()))
+    assert [sum(a for a, o in zip(g.armies, g.owner) if o == s) for s in range(4)] == [30] * 4
+    assert g.round == 1 and g.seat == 0 and g.pool == [0] * 4
+
+
+def test_two_players_and_a_neutral_army():
+    g = Game(2, None, 3, 3)
+    assert g.kind == "setup" and [g.owner.count(s) for s in range(3)] == [14, 14, 14] and g.neutral == 2
+    d = g.decision()
+    assert d["legal"]["armies"] == 2 and d["legal"]["neutral_armies"] == 1 and len(d["legal"]["neutral_territories"]) == 14
+    assert [p["neutral"] for p in d["state"]["players"]] == [False, False, True] and d["state"]["neutral"] == 2
+    mine, nt = d["legal"]["territories"][0], d["legal"]["neutral_territories"][0]
+    for bad in ({"place": {str(mine): 2}}, {"place": {str(mine): 2}, "neutral": mine}, {"place": {str(mine): 1}, "neutral": nt}):
+        with pytest.raises(IllegalAction):
+            g.clone().apply(bad)
+    turns = 0
+    while g.kind == "setup":
+        g.apply(BOTS["steady"](g.decision()))
+        turns += 1
+    assert turns == 26 and [sum(a for a, o in zip(g.armies, g.owner) if o == s) for s in range(3)] == [40, 40, 40]
+    asked = set()
+    while not g.over:
+        d = g.decision()
+        assert d["seat"] in (0, 1)                           # the neutral army never decides anything
+        if d["kind"] == "defend" and d["legal"]["defending"] == 2:
+            assert d["seat"] == 1 - d["legal"]["attacker"]   # the other player rolls for it
+            asked.add(d["seat"])
+        g.apply(BOTS["bold"](d))
+    assert asked and g.winner in (0, 1) and len(g.scores) == 2 and sum(g.scores) == 1
+    assert g.income(0) >= 3 and not any(g.hands[2]) and not any(e["seat"] == 2 for e in g.events if e["type"] in ("turn", "attack", "card"))
+
+
+def test_winning_does_not_need_the_neutral_army_beaten():
+    g = position({0: (0, 60), 1: (1, 1), 5: (2, 9)}, players=2, rest=0)
+    g.apply({"from": 0, "to": 1})
+    assert g.over and g.winner == 0 and g.owner[5] == 2 and g.scores == [1.0, 0.0]
+
+
+def test_the_defender_is_not_told_the_attackers_dice():
+    seen = []
+    for dice in (1, 2, 3):
+        g = position({0: (0, 50), 1: (1, 20)})
+        g.apply({"from": 0, "to": 1, "dice": dice})
+        seen.append(json.dumps(g.decision()))
+    assert seen[0] == seen[1] == seen[2]
+
+
 def test_income():
     g = position({t: (0, 1) for t in CONTINENTS[5]["territories"]})
     assert g.income(0) == 3 + 2
@@ -269,7 +325,8 @@ def test_round_limit_shares_the_point_by_territory():
     g = Game(3, Rules(max_rounds=2), 1, 1)
     while not g.over:
         k = g.kind
-        g.apply({"place": {str(g.legal()["territories"][0]): g.legal()["armies"]}} if k in ("setup", "reinforce") else {"pass": True})
+        first = g.legal().get("territories", [0])[0]
+        g.apply({"territory": first} if k == "claim" else {"place": {str(first): g.legal()["armies"]}} if k in ("setup", "reinforce") else {"pass": True})
     assert g.winner is None and g.scores == [1 / 3] * 3
 
 
@@ -289,9 +346,9 @@ def test_hidden_information():
 
 def test_same_seeds_same_game():
     def run():
-        g = Game(4, None, "a", "b")
+        g, pilot = Game(4, None, "a", "b"), Steady(rng=random.Random(7))
         while not g.over:
-            g.apply(BOTS["steady"](g.decision()))
+            g.apply(pilot(g.decision()))
         return g.events
     assert run() == run()
 

@@ -16,26 +16,28 @@
 | An attack rolls to the end unless told otherwise | One decision for a battle, not ten |
 | The defender chooses dice for every roll, with a standing choice as a shortcut | It is the real rule, and defenders who do not care need not slow the table |
 | Winner takes all | It is what the players of the real game want. Rewarding second place teaches pilots to hide |
-| At the round limit, a share by territory | Shares always add up to 1, and sitting still does not pay |
+| A safety stop at 500 rounds, with a share by territory | The rulebook has no limit, but a server match must not hang. Never reached in testing |
 | One slow pilot never stops the table | With four people involved, somebody's machine will drop out |
 | Seating in blocks | Every player gets every starting deal from every seat. The error bars treat a block as one observation |
 | Fresh dice and cards within a block | Repeating them would save a few more games, but a pilot could remember them |
 
 ## Some measurements
 
-Between copies of the built-in `steady` player, 300 games each:
+Between copies of the built-in `steady` player, 600 to 800 games each:
 
 | | 2 players | 3 players | 4 players |
 |---|---:|---:|---:|
-| Rounds: median | 8 | 12 | 13 |
-| Rounds: 95% are over by | 17 | 30 | 30 |
-| Decisions a game, all players | 239 | 533 | 687 |
-| Stopped at 60 rounds | 0% | 0% | 0% |
+| Rounds: median | 10 | 10 | 13 |
+| Rounds: 95% are over by | 22 | 26 | 26 |
+| Decisions a game, all players | 323 | 549 | 719 |
+| Reached the 500-round safety stop | 0% | 0% | 0% |
 
-- **Where the decisions are**: with four players, 43% are attacks, 26% advances and 13% choices of defending dice (with a standing choice every time). Trading is 2%, so a pilot sees few examples of it.
-- **Seats**: over 4,000 four-player games the seats scored 0.243, 0.230, 0.260 and 0.267 (each ± 0.007). Going later is worth a little. **With two players, going first is worth a great deal**: the first seat won 74% of 300 games. The seating evens this out over a match.
+- **Where the decisions are** (four players): attack 38%, advance 23%, defend 12%, setup 10%, reinforce 6%, fortify 5%, claim 5%, trade 2%. Trading is rare, so a pilot sees few examples of it.
+- **Seats** (four players, 800 games): the seats scored 0.234, 0.224, 0.256 and 0.286, each ± 0.015. Going later is worth a little.
+- **Two players**: the first seat won 58.5% of 600 games. Without the neutral army it was 74%.
+- **Openings**: `steady` claims territories with some randomness. Without it, identical players produce the identical opening in every game.
 - **Balanced seating** cut the standard error by about a tenth compared with unrelated deals.
-- **Speed over the internet**: 1,000 four-player games with three remote pilots took 4 min 27 s with 80 ms added to every call, using `"advance"` with the attack and a standing choice of defending dice. Defending roll by roll will be slower. A game is a long chain of decisions, so round trips matter more than computing.
+- **Speed over the internet**: before set-up by claiming was added, 1,000 four-player games with three remote pilots took about 4½ minutes with 80 ms added to every call. Claiming and placing one army at a time add about 30 short round trips a game for each pilot. A game is a long chain of decisions, so round trips matter more than computing.
 - **One die or two in defence?** Two is the better choice for holding the territory in every case up to 40 armies a side, worked out exactly. One die loses fewer armies per roll (0.66 against 1.08, facing three) but costs the attacker far fewer too (0.34 against 0.92). So one die only makes sense for other reasons, such as not wearing down an attacker you would like to see fight somebody else.
 
 These say how this simple player behaves, not how good players would.

@@ -18,7 +18,10 @@ def decide(d):
         def edge(t):
             foes = [armies[x] for x in NEIGHBOURS[t] if owner[x] != me]
             return armies[t] / min(foes) if foes else 0
-        return {"place": {str(max(legal["territories"], key=edge)): legal["armies"]}}
+        action = {"place": {str(max(legal["territories"], key=edge)): legal["armies"]}}
+        if legal.get("neutral_armies"):                      # two-player set-up: you also place one neutral army
+            action["neutral"] = legal["neutral_territories"][0]
+        return action
 
     if d["kind"] == "attack":
         a, b = max(legal["attacks"], key=lambda e: armies[e[0]] - armies[e[1]])

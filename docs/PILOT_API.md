@@ -30,7 +30,7 @@ Errors are HTTP 4xx (or 503 if the server is full) with `{"error": "what was wro
 ```
 curl -X POST ADDRESS/challenge -d '{"name":"Sam","key":"KEY","opponents":2,"games":3}'
 curl -X POST ADDRESS/poll      -d '{"token":"TOKEN","wait":5}'
-curl -X POST ADDRESS/poll      -d '{"token":"TOKEN","answers":{"1":{"place":{"17":5}}},"wait":5}'
+curl -X POST ADDRESS/poll      -d '{"token":"TOKEN","answers":{"1":{"territory":17}},"wait":5}'
 ```
 
 Each decision is sent once. If you lose a reply, poll with `"resend": true` to get everything unanswered again. Repeating an answer does no harm.
@@ -48,20 +48,21 @@ Answer with `{"answers": {"1615": <action>}}`. `n` counts the decisions made in 
 
 | `kind` | When | `legal` | Action |
 |---|---|---|---|
-| `setup` | placing starting armies | `armies`, `territories` | `{"place": {"17": 3, "4": 2}}` |
+| `claim` | set-up with 3 or 4 players: take an unclaimed territory | `territories` | `{"territory": 17}` |
+| `setup` | set-up: place starting armies (one at a time) | `armies`, `territories` | `{"place": {"17": 1}}` |
 | `trade` | you hold a set | `must`, `sets` | `{"set": [18, 19, 35], "bonus": 19}` or `{"pass": true}` |
 | `reinforce` | after cards | `armies`, `territories` | `{"place": {"17": 11}}` |
 | `attack` | after placing, and after each attack | `attacks`: `[from, to]` pairs | `{"from": 6, "to": 8}` or `{"pass": true}` |
-| `defend` | someone attacks a territory of yours with two or more armies | `attacker`, `from`, `to`, `attack_dice`, `dice` | `{"dice": 2}` or `{"dice": 2, "standing": true}` |
+| `defend` | someone attacks a territory of yours with two or more armies | `attacker`, `from`, `to`, `defending`, `dice` | `{"dice": 2}` or `{"dice": 2, "standing": true}` |
 | `advance` | you captured a territory | `from`, `to`, `min`, `max` | `{"armies": 12}` |
 | `fortify` | when you stop attacking | `mode`, `groups` | `{"from": 2, "to": 8, "armies": 4}` or `{"pass": true}` |
-| `claim` | only with `"setup": "draft"` | `territories` | `{"territory": 17}` |
 
+- **`setup` with two players** is different: `armies` is 2, and you also place one neutral army. `legal` adds `neutral_armies` (1) and `neutral_territories`, and the answer is `{"place": {"17": 2}, "neutral": 30}`.
 - **`place`** must add up to exactly `armies`. Keys are territory ids as strings.
 - **`trade`**: each entry of `sets` has `cards`, `armies` (what it is worth) and `bonus` (your territories shown on it that could take the two extra armies; the first is used if you leave `bonus` out). If `must` is true you cannot pass. You are asked again while you still hold a set.
 - **`attack`** rolls until the territory falls or you have one army left. Two optional fields stop it sooner: `"rolls": 1` for that many rolls, `"stop_at": 5` to stop once five or fewer armies are left. Either way you are asked again afterwards.
 - **`attack` with `"dice"`**: 1 to 3, the most you want to roll. Left out, you roll as many as you can. Fewer dice also means fewer armies that have to move in.
-- **`defend`** comes before every roll against you, on somebody else's turn: `seat` and `state.me` are yours, `state.active` is the attacker. `attack_dice` is how many they are rolling. Add `"standing": true` to use the same number for the rest of that attack. **Do so unless you really mean to choose roll by roll: it saves everybody a lot of waiting.** With one army left there is no choice, so you are not asked.
+- **`defend`** comes before every roll against you, on somebody else's turn: `seat` and `state.me` are yours, `state.active` is the attacker. **You are not told how many dice the attacker is rolling**, as both sides choose before the roll. `defending` is the seat that holds the territory: your own, or the neutral army's in a two-player game, where you roll for it. Add `"standing": true` to use the same number for the rest of that attack. **Do so unless you really mean to choose roll by roll: it saves everybody a lot of waiting.** With one army left there is no choice, so you are not asked.
 - **`attack` with `"advance"`**: `"min"`, `"max"` or a number (trimmed to what is allowed) says in advance how many armies to move in if you win, and skips the `advance` decision. **Use it when you can: it saves up to a quarter of your round trips.**
 - **`fortify`**: `groups` are your joined blocks. With `mode` `"connected"`, move between any two in the same group; with `"adjacent"`, they must also be neighbours. It ends your turn.
 
@@ -78,14 +79,16 @@ If you go quiet in a match against the house, it is abandoned after `timeout` se
 ## The state
 
 ```json
-{"me": 3, "active": 3, "round": 13, "max_rounds": 60,
+{"me": 3, "active": 3, "round": 13, "max_rounds": 500,
  "owner": [3, 3, 0, ...], "armies": [1, 1, 3, ...],
- "players": [{"seat": 0, "alive": true, "territories": 9, "armies": 21, "cards": 2, "income": 3, "unplaced": 0}, ...],
+ "players": [{"seat": 0, "alive": true, "territories": 9, "armies": 21, "cards": 2, "income": 3, "unplaced": 0, "neutral": false}, ...],
+ "neutral": null,
  "cards": [23, 31, 34], "discard": [0, 2, 3], "deck_size": 30,
  "sets_traded": 4, "next_set_value": 12, "conquered_this_turn": true, "eliminated": [2]}
 ```
 
 - `owner` and `armies` are indexed by territory id, 0 to 41. An unclaimed territory has owner -1. While you are asked to `advance`, the captured territory is yours and shows 0 armies.
+- With two players there is a third entry in `players` with `"neutral": true`, and `neutral` is its seat number (2): territories whose `owner` is 2 are neutral. Otherwise `neutral` is `null`.
 - `players` is in seat order, which is also turn order. `cards` there is how many they hold. `income` is what they would get at the start of a turn, before cards.
 - `cards` is your own hand. Card ids 0 to 41 show that territory; 42 and 43 are wild. The symbol is `id % 3`: infantry, cavalry, artillery.
 - `discard` is the traded cards now out of the deck.
@@ -101,7 +104,7 @@ If you go quiet in a match against the house, it is abandoned after `timeout` se
 |---|---|
 | `turn` | `seat`, `round`, `income` |
 | `claim` | `seat`, `territory` |
-| `place` | `seat`, `place` |
+| `place` | `seat`, `place` (and `by`, when a player places a neutral army) |
 | `trade` | `seat`, `cards`, `armies`, `bonus` |
 | `attack` | `seat`, `from`, `to`, `against`: an attack is declared |
 | `roll` | the same, and `attack_dice`, `defence_dice`, `lost` (by the attacker), `killed` |
@@ -110,7 +113,7 @@ If you go quiet in a match against the house, it is abandoned after `timeout` se
 | `eliminated` | `seat`, `by`, `cards` (how many passed over) |
 | `card` | `seat` drew a card |
 | `reshuffle` | the traded cards went back into the deck |
-| `game_over` | `winner`: a seat, or `null` at the round limit |
+| `game_over` | `winner`: a seat, or `null` at the 500-round safety stop |
 
 ## Results and status
 

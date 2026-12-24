@@ -94,7 +94,7 @@ def main():
     print(f"{k} games, seed {seed}. A fair share is {1 / n:.3f}.")
     for name, r in zip(args.pilots, table(results, n)):
         print(f"  {name:<24} {r['score']:.3f}" + (f" +/- {r['standard_error']:.3f}" if r["standard_error"] is not None else ""))
-    print(f"{rounds / k:.1f} rounds and {moves / k:.0f} decisions a game; {capped / k:.1%} stopped by the round limit; {k / took:.1f} games a second")
+    print(f"{rounds / k:.1f} rounds and {moves / k:.0f} decisions a game; {capped / k:.1%} reached the safety stop; {k / took:.1f} games a second")
 
 
 if __name__ == "__main__":

@@ -24,7 +24,10 @@ def random_action(d):
     if k == "claim":
         return {"territory": random.choice(g["territories"])}
     if k in ("setup", "reinforce"):
-        return {"place": {str(random.choice(g["territories"])): g["armies"]}}
+        a = {"place": {str(random.choice(g["territories"])): g["armies"]}}
+        if g.get("neutral_armies"):                          # two-player set-up: you also place one neutral army
+            a["neutral"] = random.choice(g["neutral_territories"])
+        return a
     if k == "trade":
         return {"set": random.choice(g["sets"])["cards"]}
     if k == "attack":

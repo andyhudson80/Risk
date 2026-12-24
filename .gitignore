@@ -4,3 +4,8 @@ __pycache__/
 records/
 *.pt
 .venv/
+KEY.txt
+ADDRESS.txt
+host.log
+cloudflared
+cloudflared.exe

@@ -39,29 +39,23 @@ The built-in players are `steady`, `bold`, `cautious` (the same simple rules wit
 Ask the host for the server's address, the table name and the key, if there is one.
 
 ```
-python client.py --server https://ADDRESS --table friday --name Sam --key WORD --pilot my_pilot.py
+python client.py --server https://ADDRESS --table friday --name Sam --key KEY --pilot my_pilot.py
 ```
 
 Play starts when every seat is taken. `client.py` is a single file with no dependencies, so you can also copy it on its own. For a neural network, define `decide_batch(decisions)` in place of `decide` and answer everything waiting in one go.
 
 ## Host a match
 
-```
-python -m riskarena.server --key WORD
-```
+On Windows, double-click `start_server.bat`. One window runs the server and a free [Cloudflare](https://github.com/cloudflare/cloudflared) tunnel (downloaded the first time), then shows the **address and key to send to your friends**. They are also saved in `ADDRESS.txt` and `KEY.txt`. The address changes every time you start it; close the window to stop everything.
 
-(On Windows, double-click `start_server.bat`.) It listens on this machine only. To let friends in, put a tunnel in front of it, for example with [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/):
+On Mac or Linux, install `cloudflared` and run `python host.py`. Without `cloudflared`, or with `--no-tunnel`, the server can be reached from your own machine only.
 
-```
-cloudflared tunnel --url http://localhost:8770
-```
-
-Send your friends the address it prints. **Always set a key when using a tunnel**: without one, anybody who finds the address can open tables on your machine.
+The key matters: without one, anybody who finds the address could open tables on your machine. Scores (`/tables`) can be seen by anyone who has the address.
 
 Whoever goes first opens the table and takes a seat; the rest join it by name:
 
 ```
-python client.py --server http://localhost:8770 --key WORD --table friday --name Andy --pilot my_pilot.py --open --players 4 --house steady --games 400
+python client.py --server http://localhost:8770 --key KEY --table friday --name Andy --pilot my_pilot.py --open --players 4 --house steady --games 400
 ```
 
 Scores are at `ADDRESS/tables`. Finished matches are saved in `records/`, and anyone can check one:

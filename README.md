@@ -1,1 +1,96 @@
-# Risk
+# risk-arena
+
+A rules engine and match server for a **Risk-style multiplayer conquest game played by programs**. You write a *pilot* (hand-written rules, a neural network, a search, anything); the server seats 2 to 4 of them at a table, plays hundreds of games and reports who scores best.
+
+- **Engine**: the classic 42-territory map, plain Python, no dependencies, one pending decision at a time. About 35,000 decisions a second on one core.
+- **Server**: your pilot runs on your own machine and talks to it over HTTP. Several tables at once, built-in players to fill empty seats, and a stand-in for anyone who drops out.
+- **Local arena**: test against the built-in players without a server.
+
+| Read this | For |
+|---|---|
+| [docs/PILOT_API.md](docs/PILOT_API.md) | every call and message: all you need to write a pilot in any language |
+| [docs/RULES.md](docs/RULES.md) | the exact rules, including where they differ from the board game |
+| [docs/DESIGN.md](docs/DESIGN.md) | why it works this way, and ideas for training a pilot |
+
+## Write a pilot in five minutes
+
+Needs Python 3.9 or later. Nothing to install.
+
+```
+git clone https://github.com/andyhudson80/Risk
+cd Risk
+python -m riskarena.arena examples/my_pilot.py steady random --games 60
+```
+
+Copy `examples/my_pilot.py` and change `decide`. It gets one decision and returns one action:
+
+```python
+def decide(d):
+    if d["kind"] == "attack":
+        a, b = d["legal"]["attacks"][0]
+        return {"from": a, "to": b}
+    ...
+```
+
+The built-in players are `steady`, `bold`, `cautious` (the same simple rules with different nerve) and `random`.
+
+## Join a match
+
+Ask the host for the server's address, the table name and the key, if there is one.
+
+```
+python client.py --server https://ADDRESS --table friday --name Sam --key WORD --pilot my_pilot.py
+```
+
+Play starts when every seat is taken. `client.py` is a single file with no dependencies, so you can also copy it on its own. For a neural network, define `decide_batch(decisions)` in place of `decide` and answer everything waiting in one go.
+
+## Host a match
+
+```
+python -m riskarena.server --key WORD
+```
+
+(On Windows, double-click `start_server.bat`.) It listens on this machine only. To let friends in, put a tunnel in front of it, for example with [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/):
+
+```
+cloudflared tunnel --url http://localhost:8770
+```
+
+Send your friends the address it prints. **Always set a key when using a tunnel**: without one, anybody who finds the address can open tables on your machine.
+
+Whoever goes first opens the table and takes a seat; the rest join it by name:
+
+```
+python client.py --server http://localhost:8770 --key WORD --table friday --name Andy --pilot my_pilot.py --open --players 4 --house steady --games 400
+```
+
+Scores are at `ADDRESS/tables`. Finished matches are saved in `records/`, and anyone can check one:
+
+```
+python -m riskarena.arena --verify records/THE_FILE.jsonl
+```
+
+## Reading the scores
+
+A win is worth 1 point, so with four players a **fair share is 0.25**, not 0.5. Each score comes with a standard error. With four evenly matched players:
+
+| Games | Standard error | Smallest lead over a fair share worth believing (2 errors) |
+|---:|---:|---:|
+| 100 | about 0.043 | about 9 points |
+| 400 | about 0.022 | about 4 points |
+| 1,600 | about 0.011 | about 2 points |
+
+A score depends on who else is at the table. Beating three `steady` players says nothing certain about a table with two aggressive ones.
+
+## Tests
+
+```
+pip install pytest
+python -m pytest
+```
+
+## Status
+
+Version 0.1, message protocol 1. New: expect rough edges, and please open an issue if the engine does something the rules do not allow (the match record and game number are enough to reproduce it).
+
+This is an unofficial hobby project. RISK is a trademark of Hasbro, which has no connection with it. The code is under the [MIT licence](LICENSE).

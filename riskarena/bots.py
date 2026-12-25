@@ -177,15 +177,22 @@ class Steady:
     def _fortify(self, g, st):
         me, own, arm = st["me"], st["owner"], st["armies"]
         threat = [sum(arm[x] for x in NEIGHBOURS[t] if own[x] != me) if own[t] == me else 0 for t in range(N)]
+        far = {t: 0 for t in range(N) if threat[t]}          # steps from each of my territories to my nearest border
+        todo = list(far)
+        for t in todo:
+            for x in NEIGHBOURS[t]:
+                if own[x] == me and x not in far:
+                    far[x] = far[t] + 1
+                    todo.append(x)
         best = None
         for group in g["groups"]:
             for a in group:
-                if arm[a] > 1 and not threat[a]:     # only moves armies that are doing nothing
-                    for b in group:
-                        if b != a and (g["mode"] == "connected" or b in NEIGHBOURS[a]) and threat[b]:
-                            s = (arm[a], threat[b] - arm[b])
-                            if best is None or s > best[0]:
-                                best = (s, a, b)
+                if arm[a] > 1 and not threat[a]:     # only moves armies that are doing nothing, towards the border
+                    ends = [b for b in group if threat[b]] if g["mode"] == "connected" else [b for b in NEIGHBOURS[a] if own[b] == me and far[b] < far[a]]
+                    for b in ends:
+                        s = (arm[a], -far[b], threat[b] - arm[b])
+                        if best is None or s > best[0]:
+                            best = (s, a, b)
         return {"from": best[1], "to": best[2], "armies": arm[best[1]] - 1} if best else {"pass": True}
 
 

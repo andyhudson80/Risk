@@ -27,14 +27,14 @@ Between copies of the built-in `steady` player, 600 to 800 games each:
 
 | | 2 players | 3 players | 4 players |
 |---|---:|---:|---:|
-| Rounds: median | 10 | 10 | 13 |
-| Rounds: 95% are over by | 22 | 26 | 26 |
-| Decisions a game, all players | 323 | 549 | 719 |
+| Rounds: median | 6 | 10 | 13 |
+| Rounds: 95% are over by | 12 | 25 | 29 |
+| Decisions a game, all players | 260 | 564 | 754 |
 | Reached the 500-round safety stop | 0% | 0% | 0% |
 
-- **Where the decisions are** (four players): attack 38%, advance 23%, defend 12%, setup 10%, reinforce 6%, fortify 5%, claim 5%, trade 2%. Trading is rare, so a pilot sees few examples of it.
-- **Seats** (four players, 800 games): the seats scored 0.234, 0.224, 0.256 and 0.286, each ± 0.015. Going later is worth a little.
-- **Two players**: the first seat won 58.5% of 600 games. Without the neutral army it was 74%.
+- **Where the decisions are** (four players): attack 37%, advance 23%, defend 12%, setup 10%, reinforce 6%, claim 5%, fortify 5%, trade 2%. Trading is rare, so a pilot sees few examples of it.
+- **Seats** (four players, 800 games): the seats scored 0.254, 0.201, 0.258 and 0.287, each ± 0.015. Going later is worth a little.
+- **Two players**: the first seat won 86% of 600 games. A match rotates the seats, so match scores are still fair, but single games are lopsided. With the rulebook's neutral army switched on (`"neutral": true`) the first seat won 58.5%.
 - **Openings**: `steady` claims territories with some randomness. Without it, identical players produce the identical opening in every game.
 - **Balanced seating** cut the standard error by about a tenth compared with unrelated deals.
 - **Speed over the internet**: before set-up by claiming was added, 1,000 four-player games with three remote pilots took about 4½ minutes with 80 ms added to every call. Claiming and placing one army at a time add about 30 short round trips a game for each pilot. A game is a long chain of decisions, so round trips matter more than computing.

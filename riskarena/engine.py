@@ -31,12 +31,13 @@ class Rules:
     setup: str = "claim"             # "claim": players claim territories in turn (the rulebook); "dealt": dealt at random
     placement_batch: int = 1         # starting armies placed per player per go (the rulebook: one)
     cards: str = "escalating"        # "escalating": 4, 6, 8, 10, 12, 15, 20, 25, ...; "fixed": 4, 6, 8 or 10 by type of set
-    fortify: str = "connected"       # "connected": anywhere through your own territory; "adjacent": one step
+    fortify: str = "adjacent"        # "adjacent": to a neighbouring territory (the rulebook); "connected": anywhere through your own
+    neutral: bool = False            # two players only: the rulebook's neutral third army (left out by default)
     max_rounds: int = 500            # a safety stop, not a rule: the point is then shared by territories held
 
     def __post_init__(self):
         ok = (self.setup in ("claim", "dealt") and self.cards in ("escalating", "fixed") and self.fortify in ("connected", "adjacent")
-              and _int(self.placement_batch) and 1 <= self.placement_batch <= 40 and _int(self.max_rounds) and 1 <= self.max_rounds <= 1000)
+              and isinstance(self.neutral, bool) and _int(self.placement_batch) and 1 <= self.placement_batch <= 40 and _int(self.max_rounds) and 1 <= self.max_rounds <= 1000)
         if not ok:
             raise ValueError(f"bad rules: {asdict(self)}")
 
@@ -79,9 +80,9 @@ class Game:
         if players not in START_ARMIES:
             raise ValueError("2 to 4 players")
         self.n = players
-        self.neutral = 2 if players == 2 else None          # two players: a third, neutral army that only defends
-        seats = self.seats = players + (players == 2)
         self.rules = rules or Rules()
+        self.neutral = 2 if players == 2 and self.rules.neutral else None      # an optional third army that only defends
+        seats = self.seats = players + (self.neutral is not None)
         deal = random.Random(f"deal:{deal_seed}")
         cards = random.Random(f"cards:{play_seed}")
         self._dice = random.Random(f"dice:{play_seed}")
@@ -112,7 +113,7 @@ class Game:
         self.events = []
         self.seen = [0] * seats        # how much of the event list each seat had seen when it last acted
         self.n_decisions = 0
-        if self.rules.setup == "dealt" or self.neutral is not None:      # two players are always dealt 14 each, and 14 neutral
+        if self.rules.setup == "dealt" or self.neutral is not None:      # with a neutral army: 14 each are dealt, and 14 neutral
             order = list(range(N))
             deal.shuffle(order)
             for i, t in enumerate(order):
@@ -206,7 +207,11 @@ class Game:
         if k == "advance":
             a, b, least = self.battle
             return {"from": a, "to": b, "min": least, "max": arm[a] - 1}
-        return {"mode": self.rules.fortify, "groups": self._groups(s)}
+        groups = self._groups(s)
+        if self.rules.fortify == "connected":
+            return {"mode": "connected", "groups": groups}
+        return {"mode": "adjacent", "groups": groups,
+                "moves": [[a, b] for g in groups for a in g if arm[a] > 1 for b in NEIGHBOURS[a] if own[b] == s]}
 
     def _groups(self, s):
         """The seat's connected blocks of two or more territories that hold an army free to move."""

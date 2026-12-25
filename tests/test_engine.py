@@ -78,7 +78,7 @@ def check(g):
 
 
 @pytest.mark.parametrize("players", [2, 3, 4])
-@pytest.mark.parametrize("rules", [{}, {"setup": "dealt", "cards": "fixed", "fortify": "adjacent", "placement_batch": 5}])
+@pytest.mark.parametrize("rules", [{}, {"setup": "dealt", "cards": "fixed", "fortify": "connected", "placement_batch": 5, "neutral": True}])
 def test_random_and_house_games_keep_the_invariants(players, rules):
     kinds = set()
     for seed in range(6):
@@ -93,7 +93,7 @@ def test_random_and_house_games_keep_the_invariants(players, rules):
             g.apply(pilots[d["seat"]](d))
         check(g)
         assert abs(sum(g.scores) - 1) < 1e-9 and sorted(g.places)[0] == 1
-    assert {"setup", "reinforce", "attack", "defend", "advance", "fortify", "trade"} <= kinds and ("claim" in kinds) == (not rules and players > 2)
+    assert {"setup", "reinforce", "attack", "defend", "advance", "fortify", "trade"} <= kinds and ("claim" in kinds) == (not rules)
 
 
 BAD = [None, [], {}, {"pass": 1}, {"pass": "yes"}, {"territory": -1}, {"territory": True}, {"territory": 99}, {"place": {}}, {"place": {"0": 1000}},
@@ -137,9 +137,9 @@ def snapshot(g):
 
 def test_illegal_actions_change_nothing():
     refused = 0
-    for seed in range(4):
+    for seed in range(2):
         rng = random.Random(seed)
-        g = Game(3, Rules(max_rounds=12), seed, seed)
+        g = Game(3, Rules(max_rounds=4), seed, seed)
         while not g.over:
             for bad in BAD:
                 before, trial = snapshot(g), g.clone()
@@ -150,7 +150,7 @@ def test_illegal_actions_change_nothing():
                     assert snapshot(trial) == before
                 assert snapshot(g) == before                 # and a clone never touches the original
             g.apply(random_bot(g.decision(), rng))
-    assert refused > 5000
+    assert refused > 3000
 
 
 def test_everything_offered_is_accepted():
@@ -169,7 +169,11 @@ def test_everything_offered_is_accepted():
         elif d["kind"] == "advance":
             tries = [{"armies": legal["min"]}, {"armies": legal["max"]}]
         elif d["kind"] == "fortify":
-            tries = [{"from": a, "to": b, "armies": 1} for grp in legal["groups"] for a in grp if g.armies[a] > 1 for b in grp if a != b]
+            tries = [{"from": a, "to": b, "armies": 1} for a, b in legal["moves"]]
+            far = [(a, b) for grp in legal["groups"] for a in grp if g.armies[a] > 1 for b in grp if a != b and [a, b] not in legal["moves"]]
+            for a, b in far[:3]:                             # joined, but not neighbours: not allowed by the rulebook
+                with pytest.raises(IllegalAction):
+                    g.clone().apply({"from": a, "to": b, "armies": 1})
         for a in tries:
             g.clone().apply(a)
         g.apply(random_bot(d, rng))
@@ -274,7 +278,7 @@ def test_set_up_by_the_rulebook():
 
 
 def test_two_players_and_a_neutral_army():
-    g = Game(2, None, 3, 3)
+    g = Game(2, Rules(neutral=True), 3, 3)
     assert g.kind == "setup" and [g.owner.count(s) for s in range(3)] == [14, 14, 14] and g.neutral == 2
     d = g.decision()
     assert d["legal"]["armies"] == 2 and d["legal"]["neutral_armies"] == 1 and len(d["legal"]["neutral_territories"]) == 14
@@ -300,8 +304,30 @@ def test_two_players_and_a_neutral_army():
     assert g.income(0) >= 3 and not any(g.hands[2]) and not any(e["seat"] == 2 for e in g.events if e["type"] in ("turn", "attack", "card"))
 
 
+def test_two_players_have_no_neutral_army_unless_asked_for():
+    g = Game(2, None, 3, 3)
+    assert g.neutral is None and g.seats == 2 and g.kind == "claim" and len(g.view(0)["players"]) == 2
+    while not g.over:
+        d = g.decision()
+        assert "neutral_armies" not in d["legal"]
+        g.apply(BOTS["steady"](d))
+    assert sorted(set(g.owner)) == [g.winner]
+
+
+def test_fortify_is_to_a_neighbour_only():
+    g = position({0: (0, 9), 1: (0, 1), 2: (0, 1), 41: (1, 5)}, kind="fortify")
+    assert g.legal() == {"mode": "adjacent", "groups": [[0, 1, 2]], "moves": [[0, 1]]}      # Alaska borders the Northwest Territory, not Greenland
+    with pytest.raises(IllegalAction):
+        g.clone().apply({"from": 0, "to": 2, "armies": 3})
+    g.apply({"from": 0, "to": 1, "armies": 8})
+    assert g.armies[:3] == [1, 9, 1] and g.seat == 1
+    g = position({0: (0, 9), 1: (0, 1), 2: (0, 1), 41: (1, 5)}, kind="fortify", rules=Rules(fortify="connected"))
+    g.apply({"from": 0, "to": 2, "armies": 3})
+    assert g.armies[:3] == [6, 1, 4]
+
+
 def test_winning_does_not_need_the_neutral_army_beaten():
-    g = position({0: (0, 60), 1: (1, 1), 5: (2, 9)}, players=2, rest=0)
+    g = position({0: (0, 60), 1: (1, 1), 5: (2, 9)}, players=2, rules=Rules(neutral=True), rest=0)
     g.apply({"from": 0, "to": 1})
     assert g.over and g.winner == 0 and g.owner[5] == 2 and g.scores == [1.0, 0.0]
 

@@ -55,16 +55,15 @@ Answer with `{"answers": {"1615": <action>}}`. `n` counts the decisions made in 
 | `attack` | after placing, and after each attack | `attacks`: `[from, to]` pairs | `{"from": 6, "to": 8}` or `{"pass": true}` |
 | `defend` | someone attacks a territory of yours with two or more armies | `attacker`, `from`, `to`, `defending`, `dice` | `{"dice": 2}` or `{"dice": 2, "standing": true}` |
 | `advance` | you captured a territory | `from`, `to`, `min`, `max` | `{"armies": 12}` |
-| `fortify` | when you stop attacking | `mode`, `groups` | `{"from": 2, "to": 8, "armies": 4}` or `{"pass": true}` |
+| `fortify` | when you stop attacking | `moves`: `[from, to]` pairs | `{"from": 2, "to": 8, "armies": 4}` or `{"pass": true}` |
 
-- **`setup` with two players** is different: `armies` is 2, and you also place one neutral army. `legal` adds `neutral_armies` (1) and `neutral_territories`, and the answer is `{"place": {"17": 2}, "neutral": 30}`.
 - **`place`** must add up to exactly `armies`. Keys are territory ids as strings.
 - **`trade`**: each entry of `sets` has `cards`, `armies` (what it is worth) and `bonus` (your territories shown on it that could take the two extra armies; the first is used if you leave `bonus` out). If `must` is true you cannot pass. You are asked again while you still hold a set.
 - **`attack`** rolls until the territory falls or you have one army left. Two optional fields stop it sooner: `"rolls": 1` for that many rolls, `"stop_at": 5` to stop once five or fewer armies are left. Either way you are asked again afterwards.
 - **`attack` with `"dice"`**: 1 to 3, the most you want to roll. Left out, you roll as many as you can. Fewer dice also means fewer armies that have to move in.
-- **`defend`** comes before every roll against you, on somebody else's turn: `seat` and `state.me` are yours, `state.active` is the attacker. **You are not told how many dice the attacker is rolling**, as both sides choose before the roll. `defending` is the seat that holds the territory: your own, or the neutral army's in a two-player game, where you roll for it. Add `"standing": true` to use the same number for the rest of that attack. **Do so unless you really mean to choose roll by roll: it saves everybody a lot of waiting.** With one army left there is no choice, so you are not asked.
+- **`defend`** comes before every roll against you, on somebody else's turn: `seat` and `state.me` are yours, `state.active` is the attacker. **You are not told how many dice the attacker is rolling**, as both sides choose before the roll. `defending` is the seat that holds the territory: always your own, unless the neutral-army option is on. Add `"standing": true` to use the same number for the rest of that attack. **Do so unless you really mean to choose roll by roll: it saves everybody a lot of waiting.** With one army left there is no choice, so you are not asked.
 - **`attack` with `"advance"`**: `"min"`, `"max"` or a number (trimmed to what is allowed) says in advance how many armies to move in if you win, and skips the `advance` decision. **Use it when you can: it saves up to a quarter of your round trips.**
-- **`fortify`**: `groups` are your joined blocks. With `mode` `"connected"`, move between any two in the same group; with `"adjacent"`, they must also be neighbours. It ends your turn.
+- **`fortify`**: `moves` lists every legal pair: one of your territories with armies to spare, and a neighbouring one of yours. Move 1 or more armies, leaving at least one behind. It ends your turn. (`legal` also has `mode` and `groups`, your joined blocks, which matter only with the `"connected"` option.)
 
 **When you do not answer properly**
 
@@ -88,7 +87,6 @@ If you go quiet in a match against the house, it is abandoned after `timeout` se
 ```
 
 - `owner` and `armies` are indexed by territory id, 0 to 41. An unclaimed territory has owner -1. While you are asked to `advance`, the captured territory is yours and shows 0 armies.
-- With two players there is a third entry in `players` with `"neutral": true`, and `neutral` is its seat number (2): territories whose `owner` is 2 are neutral. Otherwise `neutral` is `null`.
 - `players` is in seat order, which is also turn order. `cards` there is how many they hold. `income` is what they would get at the start of a turn, before cards.
 - `cards` is your own hand. Card ids 0 to 41 show that territory; 42 and 43 are wild. The symbol is `id % 3`: infantry, cavalry, artillery.
 - `discard` is the traded cards now out of the deck.
@@ -152,3 +150,11 @@ print(g.scores, g.places)
 - `g.determinise(seat, rng)` copies it with everything that seat cannot know redrawn at random: others' cards, the deck and future dice. Use this for search, or your pilot will learn from cards it cannot see.
 - `riskarena.EDGES` lists all 166 `(from, to)` pairs in a fixed order, for a fixed-size attack output.
 - `riskarena.bots.win_chance(attackers, defenders)` is the chance of capture, rolling to the end with as many dice as possible on both sides.
+
+## The neutral-army option
+
+Off by default. A two-player match started with `"rules": {"neutral": true}` plays the rulebook's two-player game ([RULES.md](RULES.md), section 13):
+
+- `state.neutral` is 2, `players` has a third entry with `"neutral": true`, and territories whose `owner` is 2 are neutral.
+- There is no `claim`. Each `setup` decision has `armies` 2, plus `neutral_armies` (1) and `neutral_territories`; answer `{"place": {"17": 2}, "neutral": 30}`.
+- When the other player attacks a neutral territory, you get the `defend` decision, with `defending` 2.

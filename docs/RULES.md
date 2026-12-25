@@ -1,6 +1,6 @@
 # The rules, exactly
 
-This is the classic game of world conquest ("World Domination") as the engine plays it. It follows the 1993 Parker Brothers (US) rulebook ([a library copy is here](https://www.buffalolib.org/sites/default/files/gaming-unplugged/inst/Risk%20Instructions.pdf)) for 2 to 4 players, with **one deliberate difference: fortifying** (section 9). Section 12 lists that difference, a safety stop, and the few points the rulebook leaves open. Secret Mission Risk and the other variations in the rulebook are not played.
+This is the classic game of world conquest ("World Domination") as the engine plays it. It follows the 1993 Parker Brothers (US) rulebook ([a library copy is here](https://www.buffalolib.org/sites/default/files/gaming-unplugged/inst/Risk%20Instructions.pdf)) for 2 to 4 players. The one rule left out is the **neutral army in the two-player game** (section 4). Section 12 lists that, a safety stop, and the few points the rulebook leaves open. Secret Mission Risk and the other variations in the rulebook are not played.
 
 Everything here is what the code does. If the engine and this page ever disagree, that is a bug: please report it.
 
@@ -84,11 +84,11 @@ Each territory has an id, 0 to 41, which never changes. "Card" is the symbol on 
 
 ## 2. The object
 
-Be the last player with any territory. A player with no territories is out of the game. With two players there is also a neutral army (section 4), which does not have to be beaten.
+Be the last player with any territory. A player with no territories is out of the game.
 
 ## 3. Setting up: three or four players
 
-1. Each player gets **35 armies** (three players) or **30 armies** (four players).
+1. Each player gets **35 armies** (three players) or **30 armies** (four players). Two players: section 4.
 2. **Claiming.** Starting with the first player and going round in turn, each player puts one army on any unclaimed territory. This carries on until all 42 are claimed. With four players the first two players end up with 11 territories and the other two with 10.
 3. **Placing the rest.** Carrying on in the same order, each player puts **one more army** on any territory they hold, one army a turn, until everybody has placed all their armies. Every territory always has at least one army.
 4. The player who claimed first takes the first turn. Play goes round in the same order.
@@ -97,16 +97,9 @@ The rulebook settles who is first by a roll of a die. Here the seats are drawn a
 
 ## 4. Setting up: two players
 
-1. Each player gets **40 armies**. A third, **neutral** army also has 40.
-2. The 42 territories are dealt at random: **14 to each player and 14 to the neutral army**, one army on each.
-3. The players take turns. On each turn a player puts **2 armies** on territories of their own (both on one, or one on each of two) **and 1 neutral army** on any neutral territory. This carries on until all armies are placed: 13 turns each.
-4. The first player then takes the first turn.
+Exactly as for three or four players, with **40 armies each**: the players claim territories in turn (21 each), then place the rest one at a time.
 
-The neutral army for the rest of the game:
-
-- It never takes a turn, never attacks, never gets more armies and never holds cards.
-- Either player may attack it. **The other player chooses its dice** (section 7).
-- You win by taking every territory **of the other player**. Neutral territories may still be standing.
+The rulebook's two-player game adds a third, neutral army that holds 14 territories and only defends. **That neutral army is left out here.** It can be switched on as an option (section 13).
 
 ## 5. A turn
 
@@ -164,13 +157,13 @@ After any roll the attacker may carry on, attack somewhere else or stop. The cha
 
 ## 9. Fortifying
 
-At the end of your turn you may make **one move**: any number of armies from one of your territories to another, leaving at least one behind. The two territories must be **connected through territories you hold**. Fortifying ends your turn.
+At the end of your turn you may make **one move**: any number of armies from **one** of your territories to **one adjacent** territory that you also hold, leaving at least one army behind. Armies cannot pass through a territory to one further on. Fortifying ends your turn.
 
-> **This is the one deliberate difference from the rulebook**, which allows the move only between two *adjacent* territories. (The rulebook itself offers the freer version as an expert variation.) The strict rule is available as an option: section 13.
+*Example: you hold Alaska (9 armies), the Northwest Territory and Greenland. You may move up to 8 armies from Alaska to the Northwest Territory. You may not move them to Greenland, which does not border Alaska, even though all three are yours.*
 
 ## 10. Cards
 
-- The deck has **44 cards**: one for each territory, each showing infantry, cavalry or artillery (14 of each), and **2 wild cards**. With two players the wild cards take no part in the deal of territories but are in the deck for play.
+- The deck has **44 cards**: one for each territory, each showing infantry, cavalry or artillery (14 of each), and **2 wild cards**.
 - A **set** is three cards with the same symbol, or one of each symbol, or any two cards with a wild card.
 - Sets are worth more as the game goes on, **counting every set traded by anybody**: the 1st is worth **4** armies, then **6, 8, 10, 12, 15**, and each one after that 5 more (20, 25, 30, ...).
 - **Occupied-territory bonus:** if a card in the set shows a territory you hold, **2 extra armies** go straight onto that territory. At most one such bonus a turn. If more than one card qualifies, you choose which.
@@ -179,14 +172,14 @@ At the end of your turn you may make **one move**: any number of armies from one
 
 ## 11. Winning
 
-The game ends the moment only one player has territories (with two players: the moment one of them has none). The winner scores 1 and everybody else 0.
+The game ends the moment only one player has territories. The winner scores 1 and everybody else 0.
 
 ## 12. Where this differs from the rulebook, and what the rulebook leaves open
 
 | Point | Rulebook | Here |
 |---|---|---|
-| **Fortifying** | one move between adjacent territories | one move between any two territories connected through your own (section 9) |
-| **Endless games** | no limit | a safety stop after 500 rounds: the point is then shared in proportion to territories held. It has never been reached in testing (the longest of 2,000 test games ran 58 rounds); it exists so that a server match cannot hang |
+| **Two players** | a neutral third army holds 14 territories and only defends | no neutral army: an ordinary game with 40 armies each (section 4) |
+| **Endless games** | no limit | a safety stop after 500 rounds: the point is then shared in proportion to territories held. It has never been reached in testing (the longest of 2,000 test games ran 72 rounds); it exists so that a server match cannot hang |
 | **Who goes first** | highest roll of a die | seats drawn at random, and rotated through a match |
 | **The deck runs out** | not covered | the discard pile is shuffled to make a new deck |
 | **Symbols on the cards** | printed on the cards, not in the rulebook | our own allocation, shown in section 1: 14 of each, in id order |
@@ -200,8 +193,9 @@ A match can be started with other rules. The defaults are the rules above.
 
 | Option | Default | Other choice |
 |---|---|---|
-| `fortify` | `"connected"` | `"adjacent"`: the rulebook's rule, one step only |
-| `setup` | `"claim"` | `"dealt"`: territories dealt at random (two players are always dealt) |
-| `placement_batch` | `1` | up to 40 starting armies placed per turn of set-up (ignored with two players) |
+| `fortify` | `"adjacent"` | `"connected"`: one move between any two of your territories joined through your own (the rulebook's expert variation) |
+| `neutral` | `false` | `true`: the rulebook's two-player game. 14 territories each are dealt, 14 go to a neutral army of 40; in set-up each turn places 2 of your own armies and 1 neutral; the neutral army never moves, the other player chooses its dice, and it need not be beaten to win |
+| `setup` | `"claim"` | `"dealt"`: territories dealt at random |
+| `placement_batch` | `1` | up to 40 starting armies placed per turn of set-up |
 | `cards` | `"escalating"` | `"fixed"`: 4 for three infantry, 6 cavalry, 8 artillery, 10 for one of each |
 | `max_rounds` | `500` | 1 to 1000 |

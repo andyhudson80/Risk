@@ -11,3 +11,5 @@ cloudflared
 cloudflared.exe
 HOUSE.txt
 RESTART
+# the host's own player: never published
+private/
